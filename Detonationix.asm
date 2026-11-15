@@ -17,6 +17,8 @@ prior	equ $d01b
 vdelay	equ $d01c ;shift PM by 1 scanline, first missiles,then players(bits)
 gractl	equ $d01d ;BIT1-ACTIV.PMG
 consol	equ $d01f
+audf1	equ $d200
+audc1	equ $d201
 random	equ $d20a
 skctl	equ $d20f
 porta	equ $d300 ;stick 0,1
@@ -43,8 +45,9 @@ ybuf		equ $1b00
 bomb_buffer	equ $1c00	;L0200
 blast_size_buffer	equ $1e00	;L0200
 code		equ $2000
-msx		equ $9000
-player		equ $a400
+.local	msx
+buffers	equ $b000	;lzss buffers L900
+.endl
 tenstage		equ $c000	;10*22*10 => L898
 mypmbase		equ $cc00
 
@@ -78,6 +81,18 @@ leveldone	equ $bd ;0 if level is done
 gwin	equ $be ;1=player is the winner
 fftmp_seg	equ $bf ;floodfill temp for segments
 stageno	equ $c0 ;c0,c1,c2: 3bytes current stage
+stereo	equ $c3 ;0=stereo detected
+	org $c9
+chn_copy    .ds     9
+chn_pos     .ds     9
+bptr        .ds     2
+cur_pos     .ds     1
+chn_bits    .ds     1
+bit_data    .ds	1
+stereobuf	  .ds	9
+sfx_pos	  .ds	1
+.print "zp_end:",*
+
 unzx7.token	equ $c3
 unzx7.lenL	equ $c4
 
@@ -109,7 +124,8 @@ C_GRAVITY_HARD_STEP	equ 4
 C_GRAVITY_HARD_FLOOR	equ 15
 
 debug_max_blast_size	equ 0
-debug_no_music	equ 1
+debug_no_music	equ 0
+debug_no_sfx	equ 0
 debug_skip_title	equ 0
 debug_vram_flicker	equ 0
 debug_gravity	equ 0
@@ -119,6 +135,7 @@ debug_start_stage	equ 0	;0=off, 1-99 within selected stage set
 	org code
 .local	init
 	detect_video_system
+	detect_stereo
 	lda ntsc
 	bne pal
 	;use ntsc colors
@@ -167,6 +184,29 @@ x2	cpx 20
 sys_ntsc	mva #0 ntsc
 	rts
 .endp
+
+.proc	detect_stereo
+	; By Draco
+	; http://drac030.krap.pl/en-si-info.php
+	sei
+	mvx #0 SKCTL
+	stx SKCTL+$10
+	mvy #3 SKCTL+$10
+	:2 sta WSYNC
+	lda RANDOM
+detect_loop
+	and RANDOM
+	inx
+	bne detect_loop
+	sty SKCTL
+	cmp #$FF
+	beq stereo_detected
+	mva #1 stereo
+	rts
+stereo_detected
+	mva #0 stereo
+	rts
+.endp
 	
 .endl
 
@@ -177,34 +217,7 @@ initfnt	ins "title_new\4bpp\4bpp.fnt",0,120*8	;120 chars used of 128
 
 game
 
-/*
-;quickhack
-	org mypmbase
-:38	dta $ff
-:218-33	dta $f0
-:9	dta $ff
-:33-9	dta $00
 
-;:256	dta $00
-:38	dta $ff
-:218-33	dta $00
-:9	dta $ff
-:33-9	dta $00
-
-:38+10	dta $ff
-:9*8-1	dta $f0
-:1	dta $ff
-:11*8-1	dta $f0
-:24	dta $ff
-:24+1	dta $00
-
-:38+10	dta $ff
-:9*8-1	dta $0f
-:1	dta $ff
-:11*8-1	dta $0f
-:24	dta $ff
-:24+1	dta $00
-*/
 	org game
 .local	relocation
 	mpages = (d0-d1)/256 + 1
@@ -281,11 +294,15 @@ d0
 	
 .local	game_cycle
 	
+	player.init
+	ldx #0
+	player.init_song
+	
 title	pause 2
 	jsr title_g2f.main
 	
 	game_init
-	rmt.init
+	
 	draw_background
 	
 	convert_tiles
@@ -2373,7 +2390,8 @@ c63	mva #$76 colpf0+3
 :4	sta colpm0+:1
 
 	ift debug_no_music == 0
-	rmt.play
+	player.play_frame
+	player.play_frame_sfx
 	eif
 	
 	
@@ -3676,49 +3694,260 @@ stagetenpointers
 :10	dta a(szx7_1:1)
 :10	dta a(szx7_2:1)
 
-
-	guard $9000
-
-	org msx
-	opt h-
-	ins 'dtnx_9000.rmt'
-	opt h+
-	
-.local	rmt
-	org player
-	icl 'rmtplayr.a65'
-	
-;play same independently on the video system (PAL/NTSC)
-.proc	play
-	lda ntsc
-	bne vbpal
-	inc ntsctimer
-	lda ntsctimer
-	cmp #6
-	bne vbpal
-	mva #255 ntsctimer
-	jmp vbntsc
-	
-vbpal	jsr rmt.rmt_play 
-vbntsc	rts
-.endp
+;***********************************
+;****    lzss player routine    ****
+;***********************************
+.local	player
 
 .proc	init
-	play_music
-	mva #0 stop
+	mva #$03 skctl
+	sta skctl+$10
+	ldx #1	;silence
+	player.init_sfx
+	player.silence
 	rts
 .endp
 
-.proc	play_music
-	lda #0 ;songline				;starting song line 0-255 to A reg	
-	ldx #<msx					;low byte of RMT module to X reg
-	ldy #>msx					;hi byte of RMT module to Y reg
-	jsr rmt.RASTERMUSICTRACKER
+sfx_enabled	dta debug_no_sfx ;0	;flag that is actually controlling the lzss playback
+msx_enabled	dta debug_no_music ;0	
+
+;A != 0 sets silent init
+.proc	set_silent_init
+	cmp #0
+	bne setbit
+	mva #{sta $ffff,x} init_song.pbitsta	;enable sta
+	rts	
+setbit	mva #{bit $ffff} init_song.pbitsta	;disable sta (using bit)
 	rts
 .endp
 
-stop	dta 0	
-.endl	
+.proc	init_song
+	; here initializes song pointer: x=song_number*5
+	mwa songs,x get_byte.song_ptr
+	mva songs+2,x play_frame.song_end_lo
+	mva songs+3,x play_frame.song_end_hi
+	mva songs+4,x play_frame.next_song
+	get_byte
+	sta play_frame.song_channels
+	sta chn_bits
+	
+	;init used channels only
+	ldx #8
+	ldy #0
+	;buffshift = <msx.buffers	;fixes buffer missalignment with page start
+	mva >msx.buffers+255 /*-buffshift*/ cbuf+1
+	
+chn_loop
+	jsr get_byte
+	lsr chn_bits
+	bcs skip_chn
+
+	; Read just init value and store into buffer and POKEY
+	
+pbitsta	sta audf1,x
+	sta stereobuf,x
+	sty chn_copy,x
+	sta cbuf:msx.buffers+255 ;-buffshift
+	
+skip_chn	inc cbuf+1
+	inc bptr+1
+	dex
+	bpl chn_loop	
+
+	; Initialize buffer pointer:
+	sty bptr
+	sty bptr+1 ;test
+	sty cur_pos
+	mva #1 bit_data	;super important init value
+	sta play_frame.song_finished
+	rts
+.endp
+
+.proc	silence
+	ldx #8
+	lda #0
+@	sta audf1,x
+	sta audf1+$10,x	;stereo
+	dex
+	bpl @-
+	rts
+.endp
+
+	;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+	; Play one frame of the song
+	;
+.proc	play_frame
+
+	;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+	; Check for ending of song and jump to the next frame
+	;
+	lda msx_enabled
+	jne x0
+	lda song_finished:#$ff
+	bne @+
+	ldx next_song:#$ff
+	jmp init_song
+
+
+@	lda #>msx.buffers
+	sta bptr+1
+
+	lda song_channels:#$ff
+	sta chn_bits
+	ldx #8
+
+	; Loop through all "channels", one for each POKEY register
+chn_loop
+	lsr chn_bits
+	bcs skip_chn       ; C=1 : skip this channel
+
+	lda stereo	;perform write from stereobuffer to second pokey
+	bne @+
+	mva stereobuf,x audf1+$10,x
+@
+	lda chn_copy,x    ; Get status of this stream
+	bne do_copy_byte   ; If > 0 we are copying bytes
+	
+	; We are decoding a new match/literal
+	lsr bit_data       ; Get next bit
+	bne got_bit
+	get_byte       ; Not enough bits, refill!
+	ror @              ; Extract a new bit and add a 1 at the high bit (from C set above)
+	sta bit_data       ;
+got_bit
+	get_byte       ; Always read a byte, it could mean "match size/offset" or "literal byte"
+	bcs store          ; Bit = 1 is "literal", bit = 0 is "match"
+
+	sta chn_pos,x     ; Store in "copy pos"
+
+	get_byte
+	sta chn_copy,x    ; Store in "copy length"
+	                    ; And start copying first byte
+do_copy_byte
+	dec chn_copy,x     ; Decrease match length, increase match position
+	inc chn_pos,x
+	ldy chn_pos,x
+
+	; Now, read old data, jump to data store
+	lda (bptr),y
+
+store
+	ldy cur_pos
+	sta audf1,x        ; Store to output and buffer
+	sta stereobuf,x	;Store also to stereobuffer for 2nd pokey
+	sta (bptr),y
+
+skip_chn
+	; Increment channel buffer pointer
+	inc bptr+1
+
+	dex
+	bpl chn_loop        ; Next channel
+
+	inc cur_pos
+	
+	lda get_byte.song_ptr+1
+	cmp song_end_hi:#$ff
+	bne x0
+	lda get_byte.song_ptr
+	cmp song_end_lo:#$ff
+	bne x0
+
+	mva #0 song_finished
+
+x0	rts
+.endp
+
+.proc	init_sfx
+	lda player.sfxs,x
+	sta sfx_pos
+	rts
+.endp
+
+.proc	play_frame_sfx
+	lda sfx_enabled
+	bne x0
+	ldx sfx_pos
+	lda msx.sfxf,x
+	cmp #$ff
+	beq done
+	
+	ldy stereo
+	bne @+
+	mvy stereobuf+6 audf1+6+$10
+	mvy stereobuf+7 audc1+6+$10
+	
+@	sta audf1+6
+	sta stereobuf+6
+	
+	lda msx.sfxc,x
+	sta audc1+6
+	sta stereobuf+7
+	
+	inc sfx_pos	;next frame
+	rts
+	
+done	lda stereo
+	bne @+
+	mvy stereobuf+6 audf1+6+$10
+	mvy stereobuf+7 audc1+6+$10
+@	lda #$00
+	sta audf1+6
+	sta stereobuf+6
+	sta audc1+6
+	sta stereobuf+7
+x0	rts
+
+.endp
+
+.proc	get_byte
+	lda song_ptr:$ffff
+	inc song_ptr
+	bne @+
+	inc song_ptr+1	
+@	rts
+.endp
+
+;start address, end address, next song index * 5
+songs	dta a(msx.ingame,msx.ingame_end),0
+	;dta a(msx.ingame_2,msx.title),5
+	;dta a(msx.title,msx.musicend),10
+	
+sfxs	dta b(-msx.sfxf+msx.jump)		;0 - jump
+	dta b(-msx.sfxf+msx.silence)		;1 - silence
+	dta b(-msx.sfxf+msx.death)		;2 - death
+	dta b(-msx.sfxf+msx.aim)		;3 - aim
+.endl
+
+
+.local 	msx
+ingame	ins 'msx\blue_end_p2.lz16'
+ingame_end
+
+sfxf
+jump	dta $40,$40,$40,$40,$3E,$3C,$3A,$38,$36,$34,$32,$30,$2E,$2C,$2A,$28
+	dta $26,$24,$22,$20,$1E,$1C,$1A,$18,$16,$14,$12,$10,$0E,$0C,$0A,$08
+	dta $06,$04,$02,$00
+silence	dta $ff
+death	dta $53,$4A,$44,$3E,$5B,$52,$4C,$46,$63,$5A,$54,$4E,$6B,$62,$5C,$56
+	dta $73,$6A,$64,$5E,$7B,$72,$6C,$66,$83,$7A,$74,$6E,$8B,$82,$7C,$76
+	dta $93,$8A,$84,$7E,$9B,$92,$8C,$86,$A3,$9A,$94,$8E,$AB,$A2,$9C,$96
+	dta $ff
+aim	dta $00,$ff	
+
+sfxc	dta $A3,$A4,$A5,$A5,$A4,$A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3
+	dta $A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3,$A3
+	dta $A3,$A3,$A3,$A3
+	dta $ff
+	dta $AE,$AD,$AC,$AC,$AE,$AD,$AC,$AB,$AD,$AC,$AB,$AB,$AD,$AC,$AB,$AA
+	dta $AC,$AB,$AA,$AA,$AC,$AB,$AA,$AA,$AB,$AA,$AA,$AA,$AB,$AA,$AA,$A9
+	dta $AA,$AA,$A9,$A9,$AA,$AA,$A9,$A8,$A9,$A9,$A8,$A8,$A9,$A9,$A8,$A7
+	dta $ff
+	dta $02,$ff
+.endl
+
+
+
 	
 	
 
@@ -3899,6 +4128,7 @@ PUT_BYTE	sta ZX7_OUTPUT:$ffff
 	rts
 .print "unzx7 length: ",*-unzx7
 .endp	
+
 
 	run game
 

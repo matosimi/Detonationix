@@ -46,9 +46,9 @@ ant	dta $70
 	dta $70+$80
 	dta 2+$80	;stage set text
 	dta $30
-	dta 2	;stage selection options
+stageptr	dta $42,a(texts2026+40*3)	;stage selection options
 	dta $70
-	dta 2+$80	;last/high score
+	dta $42+$80,a(texts2026+40*4)	;last/high score
 	dta $30
 	dta 2,2,$82	;bigscore+stage
 	dta $80+$30
@@ -85,7 +85,10 @@ main
 	sta dmactl
 	mva #$fe portb		;switch off ROM to get 16k more ram
 
+	lda joy_control.training_mode
+	bne skip_score_update
 	scoreboard.update
+skip_score_update
 	scoreboard.render
 
 	mwa #NMI $fffa		;new NMI handler
@@ -105,6 +108,7 @@ _lp	lda trig0		; FIRE #0
 	beq stop
 
 	joy_control
+	poll_training_buttons
 	
 	lda skctl
 	and #$04
@@ -337,6 +341,7 @@ dli11	sta regA
 	;mva #$0f color1
 c39	mva #$e2 color2
 	mva joy_control.selector+2 hposp0
+	mva trainsize:#$03 sizep0
 	DLINEW dli_stage_set 1 0 0 
 
 dli_stage_set
@@ -372,13 +377,20 @@ dli13	sta regA
 
 dli14	
 	sta regA
+	stx regX
+	sty regY
 	.rept 6,#,#+3
 	sta wsync
 c4:2	mva #$60+10-:1*2 colbak
 	.endr
 	sta wsync
 	mva #0 colbak
+	ift integrated==1
+	player.play_frame
+	eif
 	lda regA
+	ldx regX
+	ldy regY
 	rti
 
 .endl
@@ -512,28 +524,39 @@ quit
 @	lsr @
 	bcc left
 	lsr @
-	bcc right
-	
-x0	rts
+	jcc right
+x0	mva #0 trchanges	;disables high speed training level change
+	mva #10 trdel
+	rts
 	
 set_active 
-	getcolor #$36 
+	lda #$36
+	getcolor
 	sta DLI.cl0
 	sta DLI.cl1
 
 	lda line
 	cmp #1
 	beq @+
+	lda training_mode
+	bne active_done
 	
 	mva item+2 item
 	mva selector+2 selector
+active_done
 	rts
 @	
 	mva item+1 item
 	mva selector+1 selector
 	rts
 	
-left	lda item
+left	lda training_mode
+	beq left_menu
+	lda line
+	cmp #2
+	beq training_decrement
+left_menu
+	lda item
 	cmp #2 ;last item
 	beq pmleft
 	cmp #1
@@ -555,8 +578,33 @@ pmleft	ldy #5
 	scoreboard.render
 	jsr delay
 	rts
+
+training_decrement
+	lda training_stage+2
+	bne training_dec_ones
+	lda training_stage+1
+	bne training_dec_tens
+	lda training_stage
+	jeq training_stage_unchanged
+	dec training_stage
+	mva #9 training_stage+1
+	mva #9 training_stage+2
+	jmp training_stage_changed
+training_dec_tens
+	dec training_stage+1
+	mva #9 training_stage+2
+	jmp training_stage_changed
+training_dec_ones
+	dec training_stage+2
+	jmp training_stage_changed
 	
-right	lda item
+right	lda training_mode
+	beq right_menu
+	lda line
+	cmp #2
+	beq training_increment
+right_menu
+	lda item
 	beq pmright ;first item
 	cmp #1
 	beq pmright
@@ -576,10 +624,54 @@ pmright	ldy #5
 	scoreboard.render
 	jsr delay
 	rts
+
+training_increment
+	lda training_stage
+	cmp #2
+	bne training_inc_digits
+	lda training_stage+1
+	cmp #9
+	bne training_inc_digits
+	lda training_stage+2
+	cmp #9
+	beq training_stage_unchanged
+training_inc_digits
+	inc training_stage+2
+	lda training_stage+2
+	cmp #10
+	bne training_stage_changed
+	mva #0 training_stage+2
+	inc training_stage+1
+	lda training_stage+1
+	cmp #10
+	bne training_stage_changed
+	mva #0 training_stage+1
+	inc training_stage
+	jmp training_stage_changed
+
+training_stage_changed
+	training_render_stage
+	jsr delay2
+	inc trchanges
+	lda trchanges
+	a_lt #10 @+
+	mva #10 trchanges
+	mva #1 trdel	;high speed
+@	rts
+training_stage_unchanged
+	jsr delay
+	rts
 	
 delay	pause 5 
 	rts
 	
+delay2	lda 20
+	clc
+	adc trdel:#10
+@	cmp 20
+	bne @-
+	rts
+trchanges	dta 0	
 selector	dta $3a,$3a,$3a
 item	dta 0,0,0
 line	dta 1
@@ -588,6 +680,85 @@ moves	dta 1,4,8,16,20,3
 mlef	dta 0
 mrig	dta 0,14,13,13,0
 rpt	dta 0
+training_mode	dta 0
+training_stage	dta 0,0,0
+training_saved_selector	dta 0
+
+select_prev	dta 0
+option_prev	dta 0
+.endp
+
+.proc	poll_training_buttons
+	lda consol
+	and #4
+	bne option_released
+	lda joy_control.option_prev
+	bne select_check
+	mva #1 joy_control.option_prev
+	leave_training
+	jmp select_check
+option_released
+	mva #0 joy_control.option_prev
+
+select_check
+	lda consol
+	and #2
+	bne select_released
+	lda joy_control.select_prev
+	bne buttons_done
+	mva #1 joy_control.select_prev
+	enter_training
+	jmp buttons_done
+select_released
+	mva #0 joy_control.select_prev
+buttons_done
+	rts
+.endp
+
+.proc	enter_training
+	lda joy_control.training_mode
+	bne enter_training_done
+	ldx #2
+;training_set_3digits
+@	lda joy_control.training_stage,x
+	ora #$20
+	sta texts2026+40*8+22,x
+	dex
+	bpl @-
+;training_set_lms
+	mwa #texts2026+40*8 stageptr+1 ;training line
+
+	mva joy_control.selector+2 joy_control.training_saved_selector
+	mva #1 joy_control.training_mode
+	mva #1 DLI.trainsize
+	mva #$87 joy_control.selector+2 ;corrected value
+	training_render_stage
+	mva #0 joy_control.trchanges ;no stage change yet
+enter_training_done
+	rts
+.endp
+
+.proc	leave_training
+	lda joy_control.training_mode
+	beq leave_training_done
+	mva #0 joy_control.training_mode
+	ldx #2
+;training_restore_lms
+	mwa #texts2026+40*3 stageptr+1 ;stage options line
+	mva #$03 DLI.trainsize
+	mva joy_control.training_saved_selector joy_control.selector+2
+leave_training_done
+	rts
+.endp
+
+.proc	training_render_stage
+	ldx #2
+@	lda joy_control.training_stage,x
+	ora #$20
+	sta texts2026+40*8+22,x
+	dex
+	bpl @-
+	rts
 .endp
 
 ;X param: 0=left title(last), 1=right title(high)
