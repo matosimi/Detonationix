@@ -579,8 +579,8 @@ x2	lda (w1),y
 @	inc first_full_line
 	ldy #9
 	mva (w2),y undernumber
-	lda counter
-	ora #$10	;make it number
+	ldx counter
+	lda fullline_numbers,x
 	sta (w2),y	;write number of full lines on top line to the left
 
 	pause 5
@@ -599,6 +599,8 @@ counter		dta 0
 undernumber	dta 0
 
 .endp
+fullline_numbers
+	dta 2,3,7,8,9,10,11,12,14,15
 
 ;adds bombs in the current line to bomb buffer
 .proc	addbombs	
@@ -2622,6 +2624,14 @@ stage	equ vram+32*17+26 ;last char
 .endp
 
 .proc	reset_stage
+	lda title_g2f.joy_control.training_mode
+	beq reset_stage_from_set
+	mva title_g2f.joy_control.training_stage stageno
+	mva title_g2f.joy_control.training_stage+1 stageno+1
+	mva title_g2f.joy_control.training_stage+2 stageno+2
+	mva #1 load_stage.force_unpack
+	rts
+reset_stage_from_set
 	mva #0 stageno+2
 	sta stageno+1
 	mva title_g2f.joy_control.item+2 stageno	;hundreds based on the set selected
@@ -2658,6 +2668,17 @@ stage	equ vram+32*17+26 ;last char
 	rts
 .endp
 
+.proc	save_training_stage
+	mva stageno title_g2f.joy_control.training_stage
+	mva stageno+1 title_g2f.joy_control.training_stage+1
+	mva stageno+2 title_g2f.joy_control.training_stage+2
+	lda title_g2f.joy_control.training_mode
+	beq training_stage_saved
+	title_g2f.training_render_stage
+training_stage_saved
+	rts
+.endp
+
 
 .proc	reset_gscore
 	lda #"0"* 
@@ -2668,11 +2689,18 @@ stage	equ vram+32*17+26 ;last char
 .proc	inc_stage
 	inc stageno+2	;number form
 	lda stageno+2
-	a_lt #10 @+
-	inc stageno+1
+	cmp #10
+	bne stage_increment_done
 	mva #0 stageno+2
+	inc stageno+1
+	lda stageno+1
+	cmp #10
+	bne stage_increment_done
+	mva #0 stageno+1
+	inc stageno
 
-@	;write on screen
+stage_increment_done
+	;write on screen
 	lda #0
 	write_stage
 	rts
@@ -3352,9 +3380,28 @@ x1	sta (w1),y
 .endp	
 
 .proc	next_stage
+	lda title_g2f.joy_control.training_mode
+	beq full_set_limit
 	lda stageno
-	cmp #14
+	cmp #2
+	bne next_stage_ready
+	lda stageno+1
+	cmp #9
+	bne next_stage_ready
+	lda stageno+2
+	cmp #9
 	beq winner
+	jmp next_stage_ready
+
+full_set_limit
+	lda stageno+1
+	cmp #9
+	bne next_stage_ready
+	lda stageno+2
+	cmp #9
+	beq winner
+
+next_stage_ready
 	mva #":" fill_playfield.character
 	fill_playfield
 	clear_next_window
@@ -3396,6 +3443,7 @@ x3	mva text,x (w1),y
 	bne x4
 	
 	mva #1 gwin
+	save_training_stage
 	save_title_score
 	trigger_push_release	
 	rts
@@ -3549,6 +3597,7 @@ game_over_expired
 :5	sta vram+32*15+5+#*32,x
 	dex
 	bpl @-
+	save_training_stage
 	save_title_score
 	trigger_push_release
 	rts
@@ -3685,8 +3734,6 @@ x1	lda vram+C_BOTTOM_LINE,x
 x0	sta leveldone
 	rts
 .endp
-
-
 
 
 stagetenpointers
