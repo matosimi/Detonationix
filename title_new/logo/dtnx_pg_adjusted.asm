@@ -371,15 +371,14 @@ c41	mva #$34 colpm0
 c42	mva #$e2 color2
 	DLINEW dli12 1 0 0 
 
-dli12	phr
+dli12	sta regA
 	sta wsync	
 	mva #$08 color1
 	mva #$00 color2
 	ift integrated==1
 	;player.play_frame
 	eif
-	plr
-	DLINEW dli13 0 0 0  
+	DLINEW dli13 1 0 0  
 
 	
 dli13	sta regA
@@ -423,10 +422,7 @@ SCHR	= 127
 dliv	equ *-2
 
 VBL
-	sta regA
-	stx regX
-	sty regY
-
+	phr
 	sta nmist		;reset NMI flag
 
 	mwa #ant dlptr		;ANTIC address program
@@ -442,7 +438,9 @@ VBL
 	a_ge #6 deadtick
 playpal	inc 20		;world timer
 	;mva #$0f colbak
+	ift integrated==1
 	player.play_frame
+	eif
 	;mva #$00 colbak
 	jmp cont		
 deadtick	mva #255 ntsctimer
@@ -528,9 +526,7 @@ quit
 	;mva #$00 colbak
 	
 skipplay2	
-	lda regA
-	ldx regX
-	ldy regY
+	plr
 	rti
 
 .endp

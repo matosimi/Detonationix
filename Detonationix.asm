@@ -85,7 +85,7 @@ fftmp_seg	equ $bf ;floodfill temp for segments
 stageno	equ $c0 ;c0,c1,c2: 3bytes current stage
 unzx7.token	equ $c3
 unzx7.lenL	equ $c4
-PHASE = 1
+PHASE = 0
 NCH = 18 + PHASE
 
 	org $50
@@ -2455,15 +2455,19 @@ current
 lines
 :25	dta a(vram+32*:1)
 
-gamedli	phr
+gamedli	pha
+	txa
+	pha
 	ldx vcount
-.rept 8	
+.rept 7	
 	sta wsync
 	lda pcolors,x 
 :4	sta colpm0+:1
 	inx
 .endr
-	plr
+	pla
+	tax
+	pla
 	rti
 
 gamevbi	phr
@@ -3504,6 +3508,8 @@ full_set_limit
 	beq winner
 
 next_stage_ready
+	mva #15 player.next_song	;start level done music
+	mva #0 player.song_finished
 	mva #":" fill_playfield.character
 	fill_playfield
 	clear_next_window
@@ -3517,6 +3523,8 @@ next_stage_ready
 	load_stage
 	init_tile_buffer
 	jsr next_tile.first
+	mva #0 player.next_song	;restart ingame music
+	mva #0 player.song_finished
 	form_megabomb
 	pause 10
 	next_tile
@@ -4134,7 +4142,8 @@ x0	rts
 ;start address, end address, next song index * 5
 songs	dta a(msx.ingame,msx.ingame2),5
 	dta a(msx.ingame2,msx.title),5
-	dta a(msx.title,msx.title_end),10
+	dta a(msx.title,msx.leveldone),10
+	dta a(msx.leveldone,msx._end),15
 	
 sfxs	dta b(-msx.sfxf+msx.boom)		;0 - boom
 	dta b(-msx.sfxf+msx.silence)		;1 - silence
@@ -4149,10 +4158,16 @@ sfxs	dta b(-msx.sfxf+msx.boom)		;0 - boom
 	
 .endl
 .local 	msx
-ingame	ins 'msx\JKO9_s2_phase_0_18_phase.lz16'
+ingame	ins 'msx\JKO9_s2_0_18.lz16'
+ingame2	ins 'msx\JKO9_s2_1_18.lz16'
+title	ins 'msx\JKO9_s1_0_18.lz16'
+leveldone	ins 'msx\JKO9_s0_0_18.lz16'
+
+/*ingame	ins 'msx\JKO9_s2_phase_0_18_phase.lz16'
 ingame2	ins 'msx\JKO9_s2_phase_1_18_phase.lz16'
 title	ins 'msx\JKO9_s1_phase_0_18_phase.lz16'
-title_end	
+leveldone	ins 'msx\JKO9_s0_phase_0_18_phase.lz16'*/
+_end	
 
 sfxf
 boom	dta /*$4D,$4D,$4D,$4D,$4D,$4D,$4D,*/$4D,$F0,$F8,$F0,$F0,$F0,$F0,$F0,$F0
