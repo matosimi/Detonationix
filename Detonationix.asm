@@ -606,7 +606,7 @@ x2	lda (w1),y
 	lda counter
 	add #5
 	tax
-	player.init_sfx
+	player.sfx_start
 	pause 5
 
 	ldy tmpy
@@ -758,7 +758,7 @@ blast_size_ready
 	eif
 loop3	copy_vram
 	ldx #0
-	player.init_sfx
+	player.sfx_start
 loop2	mva #0 change	;reset change
 	mva bomb_buffer_index bomb_buffer_iterator
 	pause 0
@@ -951,7 +951,7 @@ check2x2	sty tmpy
  	bne x0
 	;form it
 	ldx #5
-	player.init_sfx
+	player.sfx_start
 	mva #C_CHARMEGA+2 (w1),y
 	pause 5
 	iny
@@ -1201,7 +1201,7 @@ set_blast_line_type
 	bne ground_sound_done
 	mva #1 controls.ground_sfx_played
 	ldx #2
-	player.init_sfx
+	player.sfx_start
 ground_sound_done
 	place_tile
 	rts
@@ -1343,7 +1343,7 @@ skip_down_after_rotate
 
 rotate_ok
 	ldx #4
-	player.init_sfx
+	player.sfx_start
 	draw_current_tile
 	jmp check_move	;still process directional input after successful rotation
 
@@ -1405,7 +1405,7 @@ move_failed
 	bcc left_wall_sound_done
 	mva #1 controls.left_wall_sfx_played
 	ldx #3
-	player.init_sfx
+	player.sfx_start
 left_wall_sound_done
 	draw_current_tile
 	rts
@@ -1428,7 +1428,7 @@ move_failed
 	bcc right_wall_sound_done
 	mva #1 controls.right_wall_sfx_played
 	ldx #3
-	player.init_sfx
+	player.sfx_start
 right_wall_sound_done
 	draw_current_tile
 	rts
@@ -1487,7 +1487,7 @@ move_failed
 	bne down_sound_done
 	mva #1 controls.ground_sfx_played
 	ldx #2
-	player.init_sfx
+	player.sfx_start
 down_sound_done
 	draw_current_tile
 	rts
@@ -2504,13 +2504,13 @@ c63	mva #$76 colpf0+3
 	bne @+
 	lda ntsctimer
 	a_ge #6 skipplay
-@	player.play_frame
+@	player.sfx_step		;effect values for this frame (both updates use them)
+	player.play_frame
 ;:2000	nop
 	mva #$0f colpf0+4
 	player.play_frame
 	mva #$00 colpf0+4
 	eif
-	;player.play_frame_sfx
 
 skipplay
 	
@@ -3868,6 +3868,17 @@ stagetenpointers
 ; UPD = updates per VBI: 2 for double-mode CMS (default), 1 for one row per frame.
 UPD = 2
 
+; Sound effects (cmc2lzss players/lz16/sfx.asm): one effect at a time on channel SFX_CH of the
+; POKEYs in SFX_POKEY. sfx_step (once per frame, before the first update) takes the next AUDF/AUDC
+; of the effect; output_regs puts them in place of the music values of that channel just before
+; the write (saved in sfx_sv and put back after it), so each register is written once per update.
+;   sfx_start  X = effect number (index into sfxs). Replaces an effect that is playing.
+;   sfx_stop   stops the effect; the music gets the channel back.
+; Data: msx.sfxf / msx.sfxc (one value per frame, each effect ends with $ff), offsets in sfxs.
+SFX_CH    = 4		;channel 1..4 used by the effects
+SFX_POKEY = 3		;1 = base POKEY, 2 = stereo POKEY, 3 = both
+SFX_REG   = (SFX_CH-1)*2	;register index of the channel's AUDF (AUDC = SFX_REG+1)
+
 ; decoder state (per stream arrays are NCH bytes, kept out of zero page)
 /*chn_copy	.ds NCH
 chn_pos		.ds NCH
@@ -3887,8 +3898,7 @@ POKEY = $D200
 .proc	init
 	mva #$03 skctl
 	sta skctl+$10
-	;ldx #1	;silence
-	;player.init_sfx
+	player.sfx_stop
 	player.silence
 	rts
 .endp
@@ -3977,15 +3987,42 @@ pbitsta	jsr output_regs		;set_silent_init patches this opcode (jsr / bit)
 .endp
 
 	;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-	; Write stereobuf to the two POKEYs
+	; Write stereobuf to the two POKEYs. While an effect plays, its AUDF/AUDC replace the music
+	; values of channel SFX_CH first (saved, and put back after the write).
 	;
 .proc	output_regs
+	lda sfx_on
+	beq or_write
+	.if SFX_POKEY & 1
+	mva stereobuf+SFX_REG sfx_sv
+	mva stereobuf+SFX_REG+1 sfx_sv+1
+	mva sfx_f stereobuf+SFX_REG
+	mva sfx_c stereobuf+SFX_REG+1
+	.endif
+	.if SFX_POKEY & 2
+	mva stereobuf+9+SFX_REG sfx_sv+2
+	mva stereobuf+9+SFX_REG+1 sfx_sv+3
+	mva sfx_f stereobuf+9+SFX_REG
+	mva sfx_c stereobuf+9+SFX_REG+1
+	.endif
+or_write
 	ldx #8
-@
-	mva stereobuf,x audf1,x		;$D200..$D208
+@	mva stereobuf,x audf1,x		;$D200..$D208
 	mva stereobuf+9,x audf1+$10,x		;$D210..$D218
 	dex
 	bpl @-
+
+	lda sfx_on
+	beq or_music
+	.if SFX_POKEY & 1
+	mva sfx_sv stereobuf+SFX_REG
+	mva sfx_sv+1 stereobuf+SFX_REG+1
+	.endif
+	.if SFX_POKEY & 2
+	mva sfx_sv+2 stereobuf+9+SFX_REG
+	mva sfx_sv+3 stereobuf+9+SFX_REG+1
+	.endif
+or_music
 
 	.if PHASE
 	; STIMER reset of both chips, back to back: both dividers restart in phase
@@ -4089,46 +4126,55 @@ x0	rts
 .endp
 
 
-.proc	init_sfx
-	lda player.sfxs,x
+	;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+	; Sound effects (sfx_pos is in zero page)
+	;
+sfx_act		dta 0		;1 = an effect is playing
+sfx_on		dta 0		;1 = sfx_f/sfx_c are the values for this frame
+sfx_f		dta 0		;AUDF of the effect for this frame
+sfx_c		dta 0		;AUDC of the effect for this frame
+sfx_sv		dta 0,0,0,0	;music AUDF/AUDC replaced during a write (base, stereo)
+
+;X = effect number. Starts it (an effect that is playing is replaced).
+.proc	sfx_start
+	lda sfxs,x
 	sta sfx_pos
+	lda #1
+	sta sfx_act
 	rts
 .endp
 
-.proc	play_frame_sfx
+;Stops the effect; the music gets the channel back.
+.proc	sfx_stop
+	lda #0
+	sta sfx_act
+	rts
+.endp
+
+;Once per frame, before the first update: next AUDF/AUDC of the effect -> sfx_f, sfx_c, sfx_on.
+.proc	sfx_step
 	lda sfx_enabled
-	bne x0
+	bne sfx_off
+	lda sfx_act
+	beq sfx_off
 	ldx sfx_pos
 	lda msx.sfxf,x
 	cmp #$ff
-	beq done
-	
-	ldy stereo
-	bne @+
-	mvy stereobuf+6 audf1+6+$10
-	mvy stereobuf+7 audc1+6+$10
-	
-@	sta audf1+6
-	sta stereobuf+6
-	
+	beq sfx_done		;end of the effect
+	sta sfx_f
 	lda msx.sfxc,x
-	sta audc1+6
-	sta stereobuf+7
-	
-	inc sfx_pos	;next frame
+	sta sfx_c
+	inc sfx_pos
+	lda #1
+	sta sfx_on
 	rts
-	
-done	lda stereo
-	bne @+
-	mvy stereobuf+6 audf1+6+$10
-	mvy stereobuf+7 audc1+6+$10
-@	/*lda #$00
-	sta audf1+6
-	sta stereobuf+6
-	sta audc1+6
-	sta stereobuf+7*/
-x0	rts
-
+sfx_done
+	lda #0
+	sta sfx_act
+sfx_off
+	lda #0
+	sta sfx_on
+	rts
 .endp
 
 .proc	get_byte

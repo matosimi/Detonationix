@@ -439,10 +439,11 @@ VBL
 playpal	inc 20		;world timer
 	;mva #$0f colbak
 	ift integrated==1
+	player.sfx_step		;effect values for this frame (both updates use them)
 	player.play_frame
 	eif
 	;mva #$00 colbak
-	jmp cont		
+	jmp cont
 deadtick	mva #255 ntsctimer
 cont
 ; Initial values
