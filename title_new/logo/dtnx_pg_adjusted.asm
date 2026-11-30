@@ -26,6 +26,9 @@ regY	.ds 1
 
 WIDTH	= 40
 HEIGHT	= 30
+CHANGES = 1
+FADECHR	= 0
+USESPRITES = 1
 	ift integrated == 0
 ; ---	BASIC switch OFF
 	org $2000\ mva #$ff portb\ rts\ ini $2000
@@ -93,11 +96,17 @@ skip_score_update
 
 	mwa #NMI $fffa		;new NMI handler
 
+	ift integrated==1
+	mva #10 player.next_song
+	mva #0 player.song_finished
+	eif
+	
 	mva #$c0 nmien		;switch on NMI+DLI again
-
+	
 	ift CHANGES		;if label CHANGES defined
 
-_lp	lda trig0		; FIRE #0
+_lp	
+	lda trig0		; FIRE #0
 	beq stop
 
 	lda trig1		; FIRE #1
@@ -362,11 +371,15 @@ c41	mva #$34 colpm0
 c42	mva #$e2 color2
 	DLINEW dli12 1 0 0 
 
-dli12	sta regA
+dli12	phr
 	sta wsync	
 	mva #$08 color1
 	mva #$00 color2
-	DLINEW dli13 1 0 0 
+	ift integrated==1
+	;player.play_frame
+	eif
+	plr
+	DLINEW dli13 0 0 0  
 
 	
 dli13	sta regA
@@ -386,7 +399,7 @@ c4:2	mva #$60+10-:1*2 colbak
 	sta wsync
 	mva #0 colbak
 	ift integrated==1
-	player.play_frame
+	;player.play_frame
 	eif
 	lda regA
 	ldx regX
@@ -396,9 +409,6 @@ c4:2	mva #$60+10-:1*2 colbak
 .endl
 
 ; ---
-
-CHANGES = 1
-FADECHR	= 0
 
 SCHR	= 127
 
@@ -431,6 +441,9 @@ VBL
 	lda ntsctimer
 	a_ge #6 deadtick
 playpal	inc 20		;world timer
+	;mva #$0f colbak
+	player.play_frame
+	;mva #$00 colbak
 	jmp cont		
 deadtick	mva #255 ntsctimer
 cont
@@ -499,6 +512,22 @@ x4	lda #$00
 	jmp quit
 
 quit
+
+	
+	
+	lda ntsc
+	bne @+
+	
+	lda ntsctimer
+	a_ge #6 skipplay2
+@	;mva #$0f colbak
+	ift integrated==1
+:200	nop	
+	player.play_frame
+	eif
+	;mva #$00 colbak
+	
+skipplay2	
 	lda regA
 	ldx regX
 	ldy regY
@@ -1049,8 +1078,6 @@ player3
 .endr
 
 .ENDM
-
-USESPRITES = 1
 
 .MACRO	DLINEW
 	mva <:1 NMI.dliv
