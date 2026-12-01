@@ -424,6 +424,7 @@ cloop	controls
 
 
 .proc	animate_next_tile
+	wait_vcount_lt #$4d ;start after the animated rows have been scanned
 	clear_next_window
 	copy_vram
 	mva #0 step
@@ -452,7 +453,6 @@ loop	ldx tile.top_index
 	ldx step
 	mva xpath,x xpos
 	mva ypath,x ypos
-	vcount_wait_for_0
 	;mva #$0f colpf0+4
 	draw_current_tile	;draw next tile
 
@@ -470,8 +470,8 @@ loop	ldx tile.top_index
 	draw_current_tile	;draw next-next tile
 
 go_delete
-	;pause 5
-	wait_vcount_lt #$4d ;wait until below the half of PAL screen
+	wait_vcount_ge #$4d
+	wait_vcount_lt #$4d ;keep the tile visible through its next scan
 	;mva #$02 colpf0+4
 	ldx tile.top_index
 	lda tile.next,x
@@ -2596,9 +2596,9 @@ c63	mva #$76 colpf0+3
 @	player.sfx_step		;effect values for this frame (both updates use them)
 	player.play_frame
 ;:2000	nop
-	mva #$0f colpf0+4
+	;mva #$0f colpf0+4
 	player.play_frame
-	mva #$00 colpf0+4
+	;mva #$00 colpf0+4
 	eif
 
 skipplay
