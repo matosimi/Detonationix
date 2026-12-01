@@ -3924,6 +3924,15 @@ setbit	mva #1 silent_init
 	mva songs+2,x play_frame.song_end_lo
 	mva songs+3,x play_frame.song_end_hi
 	mva songs+4,x next_song
+	cpx #15
+	bne enable_sfx_by_setting
+	mva #1 sfx_enabled
+	mva #0 sfx_act
+	sta sfx_on
+	jmp sfx_setting_done
+enable_sfx_by_setting
+	mva #debug_no_sfx sfx_enabled
+sfx_setting_done
 
 	; Skip flags: 3 header bytes (read with get_byte). bit k -> channel NCH-1-k, LSB first
 	lda #0
@@ -4204,10 +4213,11 @@ sfxs	dta b(-msx.sfxf+msx.boom)		;0 - boom
 	
 .endl
 .local 	msx
-ingame	ins 'msx\JKO9_s2_0_18.lz16'
-ingame2	ins 'msx\JKO9_s2_1_18.lz16'
-title	ins 'msx\JKO9_s1_0_18.lz16'
-leveldone	ins 'msx\JKO9_s0_0_18.lz16'
+ingame	ins 'msx\FIN_s2_0_18.lz16'
+ingame2	ins 'msx\FIN_s2_1_18.lz16'
+title	ins 'msx\FIN_s1_0_18.lz16'
+leveldone	ins 'msx\FIN_s3_0_18.lz16'
+ko	ins 'msx\FIN_s0_0_18.lz16'
 
 /*ingame	ins 'msx\JKO9_s2_phase_0_18_phase.lz16'
 ingame2	ins 'msx\JKO9_s2_phase_1_18_phase.lz16'
