@@ -98,7 +98,9 @@ skip_score_update
 
 	ift integrated==1
 	mva #10 player.next_song
-	pause 0
+	lda #0
+@	cmp vcount
+	bne @-
 	mva #0 player.song_finished
 	eif
 	
@@ -120,9 +122,9 @@ _lp
 	joy_control
 	poll_training_buttons
 	
-	lda skctl
-	and #$04
-	bne _lp			;wait to press any key; here you can put any own routine
+	;lda skctl
+	;and #$04
+	;bne _lp			;wait to press any key; here you can put any own routine
 
 	els
 
@@ -130,7 +132,7 @@ null	jmp DLI.dli1		;CPU is busy here, so no more routines allowed
 
 	eif
 
-	jmp *
+	jmp _lp
 stop
 	mva #$00 pmcntl		;PMG disabled
 	tax

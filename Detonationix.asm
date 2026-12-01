@@ -19,6 +19,7 @@ gractl	equ $d01d ;BIT1-ACTIV.PMG
 consol	equ $d01f
 audf1	equ $d200
 audc1	equ $d201
+kbcode	equ $d209
 random	equ $d20a
 skctl	equ $d20f
 porta	equ $d300 ;stick 0,1
@@ -34,7 +35,7 @@ nmien	equ $d40e
 nmist	equ $d40f
 
 	icl "matosimi_macros.asx"
-
+keytable		equ $0500	;length $80 keyboard table
 vramtop		equ $0f00	;contains 2 top lines of vram
 vram		equ $1000
 vram2		equ $1400
@@ -70,8 +71,8 @@ ztmp	equ $b0 ;zero page temp
 speed	equ $b1 ;controls speed 
 speed_anc	equ $b2 ;speed anchor
 gravtick	equ $b3 ;gravity speed (level)
-;cbomb	equ $b4 ;current bomb
-;bstor	equ $b5 ;bomb index storage
+keystat	equ $b4 ;keyboard status
+keypres	equ $b5 ;pressed key
 tag	equ $b6 ;used for floodfill
 tagcount	equ $b7 ;number of tagged
 tagcount2	equ $b8 ;number of tagged in single direction
@@ -218,9 +219,11 @@ detect_loop
 	cmp #$FF
 	beq stereo_detected
 	mva #1 stereo
+	cli
 	rts
 stereo_detected
 	mva #0 stereo
+	cli
 	rts
 .endp
 	
@@ -308,6 +311,13 @@ d0
 	org game
 	ntsc_recolor
 	
+	;copy keycodes	
+	ldy #$7f
+@        	lda ($79),y ; pointer to keytable in osrom
+        	sta keytable,y
+        	dey
+        	bpl @-
+	
 .local	game_cycle
 	;lda #1
 	;player.set_silent_init
@@ -377,6 +387,8 @@ loop	lda gover
 	game_over
 	lda gover
 	beq x1
+	mva #0 $d400
+	pause 0
 	jmp title
 x1	lda leveldone
 	bne x2
@@ -1220,7 +1232,19 @@ grav_anc	dta 0
 	lda porta
 	and #$0f
 	sta stick_current
-
+	
+	getkeypressed
+	sta controls.key_event
+	cmp #' '
+	bne @+
+	pause_game
+@
+	lda controls.key_event
+	cmp #27 ;esc
+	bne @+
+	mva #1 gover	;set game over
+	jmp move_done
+@	
 	;read joystick for movement (simultaneous directions allowed)
 	;save horizontal bits for left/right direction comparison next frame
 	lda stick_current
@@ -1504,10 +1528,40 @@ left_wall_sfx_played	dta 0
 right_wall_sfx_played	dta 0
 ground_sfx_played	dta 0
 down_delay_counter	dta 0	;countdown timer for down repeat delay
+key_event	dta 0
 
 left_first_repeat	dta 0	;flag: 1 if first repeat pending, 0 if subsequent
 right_first_repeat	dta 0	;flag: 1 if first repeat pending, 0 if subsequent
 
+.endp
+
+.proc	pause_game
+	copy_vram
+	mwa #vram+5 w1
+	ldx #24
+pause_clear_row
+	lda #0
+	ldy #9
+@	sta (w1),y
+	dey
+	bpl @-
+	add16 #32 w1
+	dex
+	bne pause_clear_row
+
+	ldx #4
+@	mva ptx,x vram+8+13*32,x
+	dex
+	bpl @-
+
+pause_wait
+	getkeypressed
+	cmp #' '
+	bne pause_wait
+
+	copy_vram2
+	rts
+ptx	dta d'PAUSE'
 .endp
 
 ;fills buffer with tiles
@@ -2695,11 +2749,14 @@ titledl
 
 ;wait for push and release of trigger
 .proc	trigger_push_release
-x1	lda trig0
+x1	getkeypressed
+	cmp #27 ;esc
+	beq x0
+	lda trig0
 	bne x1
 x2	lda trig0
 	beq x2
-	rts
+x0	rts
 .endp
 
 
@@ -3669,6 +3726,10 @@ game_over_continue_text
 	bpl game_over_continue_text
 	mva #9 seconds_left
 	mva #0 frame_count
+	sta countdown_stopped
+	lda porta
+	and #$0f
+	sta game_over_stick_prev
 
 game_over_wait_release
 	lda trig0
@@ -3678,7 +3739,37 @@ game_over_wait_release
 
 game_over_wait
 	lda trig0
-	jeq game_over_continue
+	bne game_over_check_input
+	lda countdown_stopped
+	jne game_over_expired
+	jmp game_over_continue
+game_over_check_input
+	getkeypressed
+	cmp #27
+	beq game_over_escape
+	cmp #$ff
+	beq game_over_stick_check
+	lda countdown_stopped
+	bne game_over_stick_check
+	jsr game_over_decrement
+	jcs game_over_expired
+
+game_over_stick_check
+	lda porta
+	and #$0f
+	cmp game_over_stick_prev
+	beq game_over_time_check
+	sta game_over_stick_prev
+	cmp #$0f
+	beq game_over_time_check
+	lda countdown_stopped
+	bne game_over_time_check
+	jsr game_over_decrement
+	jcs game_over_expired
+
+game_over_time_check
+	lda countdown_stopped
+	bne game_over_wait
 	lda 20
 	cmp last_frame
 	beq game_over_wait
@@ -3697,23 +3788,43 @@ game_over_pal
 
 game_over_second
 	mva #0 frame_count
+	jsr game_over_decrement
+	jcs game_over_expired
+	jmp game_over_wait
+
+game_over_escape
+	lda countdown_stopped
+	jne game_over_expired
+	mva #1 countdown_stopped
+	mva #0 seconds_left
+	jmp game_over_expired
+
+game_over_decrement
 	dec seconds_left
 	lda seconds_left
-	bmi game_over_expired
+	bmi game_over_count_expired
 	add #1
 	adc #"0"*
 	sta vram+32*18+9
-	jmp game_over_wait
+	clc
+	rts
+game_over_count_expired
+	sec
+	rts
 
 game_over_expired
+	jsr game_over_hide_continue
+	save_training_stage
+	save_title_score
+	trigger_push_release
+	rts
+
+game_over_hide_continue
 	ldx #9
 @	lda #C_CHARBRICK
 :5	sta vram+32*15+5+#*32,x
 	dex
 	bpl @-
-	save_training_stage
-	save_title_score
-	trigger_push_release
 	rts
 
 game_over_continue
@@ -3751,6 +3862,8 @@ m100		dta d"  -100    "
 seconds_left	dta 0
 frame_count	dta 0
 last_frame	dta 0
+countdown_stopped	dta 0
+game_over_stick_prev	dta $0f
 .endp
 
 .proc	subtract_continue_penalty
@@ -4448,6 +4561,51 @@ PUT_BYTE	sta ZX7_OUTPUT:$ffff
 	rts
 .print "unzx7 length: ",*-unzx7
 .endp	
+
+;returns pressed key (code)
+.proc	getkeypressed
+	ldx #0
+	lda #8
+	bit skctl
+	beq @+
+	inx
+@	stx shift	
+	lsr @
+	bit skctl
+	bne keynotpressed
+keypressed
+	lda keystat
+	beq readkey
+	lda kbcode
+	and #$3f	;ignore ctrl+shift
+	cmp prevkey
+	bne readkey
+	lda mode
+	beq stillpressed
+	bne readkey
+	
+keynotpressed
+	mva #0 keystat
+	
+stillpressed
+	lda #255
+	rts
+	
+readkey	lda #1
+	sta keystat
+	lda kbcode
+	and #$3f	;ignore ctrl+shift
+	sta prevkey
+	tax
+	;stx titlergb.enterpwd_handler.pwdline
+	lda keytable,x
+	sta keypres
+	rts
+
+prevkey	dta 0
+mode	dta 0	;0=menu mode (no debounce, no repeat), 1=game mode
+shift	dta 0	;0=shift pressed
+.endp
 
 .print "code ends at: ",*
 
