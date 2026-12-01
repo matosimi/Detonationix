@@ -324,7 +324,8 @@ d0
 	player.init
 	
 	
-title	pause 2
+title	mva #debug_no_music player.msx_enabled
+	pause 2
 	jsr title_g2f.main
 	
 	player.silence
@@ -369,6 +370,14 @@ title	pause 2
 
 	mva #1 controls.trigger_prev	;initialize fire button debounce
 	mva #$0f controls.stick_prev	;initialize stick state (all released)
+	lda consol
+	and #2
+	beq game_select_held
+	mva #0 controls.select_prev
+	jmp game_select_ready
+game_select_held
+	mva #1 controls.select_prev
+game_select_ready
 	mva #5 speed	;controls responsiveness
 	sta leveldone
 	
@@ -1245,6 +1254,31 @@ grav_anc	dta 0
 	mva #1 gover	;set game over
 	jmp move_done
 @	
+	lda consol
+	and #2
+	beq select_pressed
+	mva #0 controls.select_prev
+	jmp select_checked
+select_pressed
+	lda controls.select_prev
+	bne select_checked
+	mva #1 controls.select_prev
+	lda player.game_music_enabled
+	eor #1
+	sta player.game_music_enabled
+	lda player.current_song
+	beq select_apply_music_setting
+	cmp #5
+	bne select_checked
+select_apply_music_setting
+	lda player.game_music_enabled
+	bne select_enable_music
+	mva #1 player.msx_enabled
+	player.silence
+	jmp select_checked
+select_enable_music
+	mva #debug_no_music player.msx_enabled
+select_checked
 	;read joystick for movement (simultaneous directions allowed)
 	;save horizontal bits for left/right direction comparison next frame
 	lda stick_current
@@ -1529,6 +1563,7 @@ right_wall_sfx_played	dta 0
 ground_sfx_played	dta 0
 down_delay_counter	dta 0	;countdown timer for down repeat delay
 key_event	dta 0
+select_prev	dta 0
 
 left_first_repeat	dta 0	;flag: 1 if first repeat pending, 0 if subsequent
 right_first_repeat	dta 0	;flag: 1 if first repeat pending, 0 if subsequent
@@ -3565,6 +3600,7 @@ full_set_limit
 	beq winner
 
 next_stage_ready
+	mva #debug_no_music player.msx_enabled
 	mva #15 player.next_song	;start level done music
 	pause 0
 	mva #0 player.song_finished
@@ -3589,7 +3625,8 @@ next_stage_ready
 	next_tile
 	
 	rts
-winner	mva #20 player.next_song
+winner	mva #debug_no_music player.msx_enabled
+	mva #20 player.next_song
 	pause 0
 	mva #0 player.song_finished
 	mva #C_CHARDETONATION fill_playfield.character
@@ -4021,7 +4058,9 @@ POKEY = $D200
 .endp
 
 sfx_enabled	dta debug_no_sfx ;0	;flag that is actually controlling the lzss playback
-msx_enabled	dta debug_no_music ;0	
+msx_enabled	dta debug_no_music ;nonzero pauses music decoding/output
+game_music_enabled	dta 1-debug_no_music ;SELECT setting; retained between games
+current_song	dta 0
 
 ;A != 0 defers the initial POKEY write until the first play_frame call
 /*.proc	set_silent_init
@@ -4041,6 +4080,22 @@ setbit	mva #1 silent_init
 	mva songs+2,x play_frame.song_end_lo
 	mva songs+3,x play_frame.song_end_hi
 	mva songs+4,x next_song
+	stx current_song
+	cpx #0
+	beq set_game_music_state
+	cpx #5
+	beq set_game_music_state
+	mva #debug_no_music msx_enabled
+	jmp game_music_state_set
+set_game_music_state
+	lda game_music_enabled
+	bne game_music_on
+	mva #1 msx_enabled
+	player.silence
+	jmp game_music_state_set
+game_music_on
+	mva #debug_no_music msx_enabled
+game_music_state_set
 	cpx #15
 	bne enable_sfx_by_setting
 	mva #1 sfx_enabled
@@ -4117,6 +4172,8 @@ pbitsta	jsr output_regs		;set_silent_init patches this opcode (jsr / bit)
 	; values of channel SFX_CH first (saved, and put back after the write).
 	;
 .proc	output_regs
+	lda msx_enabled
+	bne or_sfx_only
 	lda sfx_on
 	beq or_write
 	.if SFX_POKEY & 1
@@ -4157,6 +4214,31 @@ or_music
 	sta audf1+9
 	sta audf1+$19
 no_reset
+	.endif
+	rts
+or_sfx_only
+	output_sfx_only
+	rts
+.endp
+
+.proc	output_sfx_only
+	lda sfx_on
+	beq sfx_silence
+	.if SFX_POKEY & 1
+	mva sfx_f audf1+SFX_REG
+	mva sfx_c audf1+SFX_REG+1
+	.endif
+	.if SFX_POKEY & 2
+	mva sfx_f audf1+$10+SFX_REG
+	mva sfx_c audf1+$10+SFX_REG+1
+	.endif
+	rts
+sfx_silence
+	.if SFX_POKEY & 1
+	mva #0 audf1+SFX_REG+1
+	.endif
+	.if SFX_POKEY & 2
+	mva #0 audf1+$10+SFX_REG+1
 	.endif
 	rts
 .endp
@@ -4226,11 +4308,11 @@ skip_chn
 	;
 .proc	play_frame
 	
-	;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-	; Decode only while initialized; song_check performs pending initialization in mainline.
-	;
+	; Keep SFX active while the in-game tune is paused.
 	lda msx_enabled
-	jne x0
+	beq decode_row
+	output_sfx_only
+	rts
 		
 decode_row
 	jsr decode_update	;one row per call: call play_frame from one DLI per update
@@ -4248,7 +4330,7 @@ decode_row
 
 song_continues
 
-x0	rts
+	rts
 .endp
 
 
