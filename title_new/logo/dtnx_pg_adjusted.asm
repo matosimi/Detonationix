@@ -7,6 +7,7 @@
 w1	equ $a4
 ntsc	equ $a8
 ntsctimer	equ $a9
+vram	equ $1000
 	eif
 	
 	icl "dtnx_pg.h"
@@ -57,10 +58,30 @@ stageptr	dta $42,a(texts2026+40*3)	;stage selection options
 	dta $80+$30
 	dta $41,a(ant)
 
+	;ift integrated==1
+credits_active	dta 0
+credits_splash_shown	dta 0
+credits_ant
+:9	dta $70
+	dta $44,a(vram+4*40)
+	dta $20
+	dta $44,a(vram)
+	dta $50,4
+	dta $70
+:2	dta $50,4
+	dta $20
+	dta $44,a(vram+4*40)
+gitver	dta $70
+	dta $41,a(credits_ant)
+	;eif
+
 scr	ins "dtnx_pg.scr"
 texts2026	ins "..\texts2026.dat"
 	.ALIGN $0400
 fnt	ins "dtnx_pg.fnt"
+	ift integrated==0
+gamefont		ins "..\..\deto.fnt"
+	eif
 textfnt	ins "..\texts2026.fnt"
 .print	"free before pmg: ",pmg-*
 	ift USESPRITES
@@ -104,7 +125,20 @@ skip_score_update
 	mva #0 player.song_finished
 	eif
 	
+	;ift integrated==1
+	lda credits_splash_shown
+	bne splash_already_shown
+	mva #1 credits_splash_shown
+	credits_prepare
+	mva #$c0 nmien
+	credits_wait
+	jmp splash_done
+splash_already_shown
+	;eif
 	mva #$c0 nmien		;switch on NMI+DLI again
+	;ift integrated==1
+splash_done
+	;eif
 	
 	ift CHANGES		;if label CHANGES defined
 
@@ -428,7 +462,17 @@ VBL
 	phr
 	sta nmist		;reset NMI flag
 
+	;ift integrated==1
+	lda credits_active
+	beq use_title_dl
+	mwa #credits_ant dlptr
+	jmp dl_set
+use_title_dl
+	;eif
 	mwa #ant dlptr		;ANTIC address program
+	;ift integrated==1
+dl_set
+	;eif
 
 	;mva #@dmactl(standard|dma|lineX1|players|missiles) dmactl	;set new screen width
 	mva #scr40 dmactl 
@@ -451,7 +495,33 @@ deadtick	mva #255 ntsctimer
 cont
 ; Initial values
 
-	lda >fnt+$400*$00
+	lda credits_active
+	jeq title_vbi
+	
+	;credits vbi
+	lda >gamefont
+	sta chbase
+	lda crcol:#$e4 
+	getcolor
+	sta color0
+	sta color2
+	lda #$e4
+	getcolor
+	sta color1
+	mva #0 gtictl	;prior
+	sta colbak
+	mva #34 dmactl
+	lda #0
+:8	sta hposp0+#
+	
+	;fade in
+	lda crcol
+	cmp #$ec
+	beq @+
+	inc crcol
+@	jmp quit
+	
+title_vbi	lda >fnt+$400*$00
 	sta chbase
 c0	lda #$00
 	sta colbak
@@ -724,6 +794,13 @@ option_prev	dta 0
 	lda joy_control.option_prev
 	bne select_check
 	mva #1 joy_control.option_prev
+	ift integrated==1
+	lda joy_control.training_mode
+	bne option_leave_training
+	credits_page
+	jmp select_check
+option_leave_training
+	eif
 	leave_training
 	jmp select_check
 option_released
@@ -743,6 +820,89 @@ select_released
 buttons_done
 	rts
 .endp
+
+	;ift integrated==1
+.proc	credits_page
+	credits_prepare
+	credits_wait
+	rts
+.endp
+
+.proc	credits_prepare
+	lda #0
+	ldx #0
+@	sta vram,x
+	;sta vram+$100,x
+	;sta vram+$200,x
+	;sta vram+$300,x
+	inx
+	bne @-
+
+	ldx #240
+@	mva credits_text,x vram,x
+	dex
+	bne @-
+
+	mva #$e4 NMI.crcol	;reset fade in
+	mva #1 credits_active
+	rts
+.endp
+
+.proc	credits_wait
+reset	ldx 20
+	dex
+	stx endwait
+	
+credits_wait_option_release
+	lda consol
+	and #4
+	beq credits_wait_option_release
+credits_wait
+	lda trig0
+	beq credits_close
+	lda trig1
+	beq credits_close
+	lda consol
+	and #4
+	beq credits_close
+	lda consol
+	and #5
+	cmp #5
+	bne credits_close
+	ift integrated == 1
+	getkeypressed
+	cmp #"v"
+	beq show_git
+	cmp #$ff
+	bne credits_close
+	eif
+	lda 20
+	cmp endwait:#$ff
+	beq credits_close
+	jmp credits_wait
+	
+show_git	mva #$04 gitver
+	jmp reset
+
+credits_close
+credits_wait_release
+	lda trig0
+	beq credits_wait_release
+	lda trig1
+	beq credits_wait_release
+	lda consol
+	and #5
+	cmp #5
+	bne credits_wait_release
+	mva #0 credits_active
+	rts
+.endp
+
+credits_text
+	ins "..\credits.dat"
+	dta 0
+	icl "..\..\version.asm"
+	;eif
 
 .proc	enter_training
 	lda joy_control.training_mode

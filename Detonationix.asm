@@ -2763,7 +2763,7 @@ nmi_vbi	jmp (vbi_ptr)
 	
 	.align $400
 gamefont	ins 'deto.fnt'
-titlefont	ins 'title\detx_title.fnt'
+;titlefont	ins 'title\detx_title.fnt'
 gamedl	dta $70,$70+$80
 	dta $44+$80
 	dta a(vramtop),$84
