@@ -63,14 +63,17 @@ credits_active	dta 0
 credits_splash_shown	dta 0
 credits_ant
 :9	dta $70
-	dta $44,a(vram+4*40)
+	dta $44,a(vram+5*40)
 	dta $20
 	dta $44,a(vram)
 	dta $50,4
 	dta $70
-:2	dta $50,4
+	dta $50,4	;stereo
+	dta $70
+	dta $50,4	
+	dta $70,4
 	dta $20
-	dta $44,a(vram+4*40)
+	dta $44,a(vram+5*40)
 gitver	dta $70
 	dta $41,a(credits_ant)
 	;eif
@@ -838,8 +841,9 @@ buttons_done
 	inx
 	bne @-
 
-	ldx #240
+	ldx #140
 @	mva credits_text,x vram,x
+	mva credits_text+140,x vram+140,x
 	dex
 	bne @-
 
