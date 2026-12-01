@@ -98,6 +98,7 @@ skip_score_update
 
 	ift integrated==1
 	mva #10 player.next_song
+	pause 0
 	mva #0 player.song_finished
 	eif
 	

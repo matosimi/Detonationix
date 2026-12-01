@@ -341,8 +341,8 @@ title	pause 2
 	vcount_wait_for_0
 	mva #$c0 nmien 
 	mva #0 player.next_song
-	mva #0 player.song_finished
 	pause 0
+	mva #0 player.song_finished
 	mva #32+1+12+16 dmactl
 	
 	init_tile_buffer
@@ -3509,6 +3509,7 @@ full_set_limit
 
 next_stage_ready
 	mva #15 player.next_song	;start level done music
+	pause 0
 	mva #0 player.song_finished
 	mva #":" fill_playfield.character
 	fill_playfield
@@ -3524,13 +3525,16 @@ next_stage_ready
 	init_tile_buffer
 	jsr next_tile.first
 	mva #0 player.next_song	;restart ingame music
+	pause 0
 	mva #0 player.song_finished
 	form_megabomb
 	pause 10
 	next_tile
 	
 	rts
-winner
+winner	mva #20 player.next_song
+	pause 0
+	mva #0 player.song_finished
 	mva #C_CHARDETONATION fill_playfield.character
 	fill_playfield
 	add_gscore
@@ -4198,7 +4202,8 @@ sfx_off
 songs	dta a(msx.ingame,msx.ingame2),5
 	dta a(msx.ingame2,msx.title),5
 	dta a(msx.title,msx.leveldone),10
-	dta a(msx.leveldone,msx._end),15
+	dta a(msx.leveldone,msx.ko),15
+	dta a(msx.ko,msx._end),20
 	
 sfxs	dta b(-msx.sfxf+msx.boom)		;0 - boom
 	dta b(-msx.sfxf+msx.silence)		;1 - silence
@@ -4219,10 +4224,6 @@ title	ins 'msx\FIN_s1_0_18.lz16'
 leveldone	ins 'msx\FIN_s3_0_18.lz16'
 ko	ins 'msx\FIN_s0_0_18.lz16'
 
-/*ingame	ins 'msx\JKO9_s2_phase_0_18_phase.lz16'
-ingame2	ins 'msx\JKO9_s2_phase_1_18_phase.lz16'
-title	ins 'msx\JKO9_s1_phase_0_18_phase.lz16'
-leveldone	ins 'msx\JKO9_s0_phase_0_18_phase.lz16'*/
 _end	
 
 sfxf
