@@ -319,6 +319,15 @@ d0
         	dey
         	bpl @-
 	
+	;update stereo status in the credits
+	lda stereo
+	beq skip_stereo_credits_rewrite
+	ldx #39
+@	mva title_g2f.credits_text+280,x title_g2f.credits_text+80,x
+	dex
+	bpl @-
+skip_stereo_credits_rewrite	
+	
 .local	game_cycle
 	;lda #1
 	;player.set_silent_init

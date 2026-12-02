@@ -507,6 +507,7 @@ cont
 	lda crcol:#$e4 
 	getcolor
 	sta color0
+	lda #$38
 	sta color2
 	lda #$e4
 	getcolor
@@ -903,9 +904,10 @@ credits_wait_release
 .endp
 
 credits_text
-	ins "..\credits.dat"
+	ins "..\credits.dat",0,240
 	dta 0
 	icl "..\..\version.asm"
+	ins "..\credits.dat",240,40
 	;eif
 
 .proc	enter_training
