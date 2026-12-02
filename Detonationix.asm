@@ -137,6 +137,7 @@ C_GRAVITY_HARD_FLOOR	equ 15
 debug_max_blast_size	equ 0
 debug_no_music	equ 0
 debug_no_sfx	equ 0
+debug_winner	equ 0	;1=show the winner animation when a game starts
 debug_skip_title	equ 0
 debug_vram_flicker	equ 0
 debug_gravity	equ 0
@@ -380,6 +381,12 @@ game_select_held
 game_select_ready
 	mva #5 speed	;controls responsiveness
 	sta leveldone
+	ift debug_winner == 1
+	mva #2 stageno
+	mva #9 stageno+1
+	mva #9 stageno+2
+	mva #0 leveldone
+	eif
 	
 	;mva #4+4 xpos
 	;mva #0 ypos 
@@ -405,7 +412,10 @@ x1	lda leveldone
 XXXX	next_stage
 	inc leveldone
 	lda gwin ;win
-	jne title
+	jeq x2
+	mva #0 $d400
+	pause 0
+	jmp title
 	
 x2	
 	mva #1 controls.handled
@@ -2746,6 +2756,7 @@ x0	rts
 	mva #8 consol
 	
 :4	mva #64+32*:1 hposp0+:1
+:4	mva #0 hposm0+:1
 	lda #$18
 	getcolor
 :4	sta colpm0+:1
@@ -3651,15 +3662,210 @@ x3	mva text,x (w1),y
 	bne x4
 	
 	mva #1 gwin
+	ift debug_winner == 0
 	save_training_stage
 	save_title_score
-	trigger_push_release	
+	eif
+	winner_fireworks
 	rts
 lines	dta 3	
 text	dta d"        "
 	dta d" WINNER "
 	dta d"        "
 .endp	
+
+.proc	winner_fireworks
+	mva #0 winner_fireworks_exit_flag
+winner_fireworks_wait_start_release
+	getkeypressed
+	cmp #27
+	beq winner_fireworks_start_exit
+	lda trig0
+	beq winner_fireworks_wait_start_release
+winner_fireworks_loop
+	winner_firework_random
+	lda winner_fireworks_exit_flag
+	bne winner_fireworks_done
+	winner_firework_random
+	lda winner_fireworks_exit_flag
+	bne winner_fireworks_done
+	winner_firework_random
+	lda winner_fireworks_exit_flag
+	bne winner_fireworks_done
+	winner_firework_random
+	lda winner_fireworks_exit_flag
+	beq winner_fireworks_loop
+winner_fireworks_done
+	rts
+winner_fireworks_start_exit
+	lda trig0
+	beq winner_fireworks_start_exit
+	mva #1 winner_fireworks_exit_flag
+	rts
+.endp
+
+.proc	winner_firework_random
+winner_firework_random_column
+	lda random
+	and #$07
+	a_ge #6 winner_firework_random_column
+	sta winner_firework_column
+
+winner_firework_random_row
+	lda random
+	and #$0f
+	a_ge #12 winner_firework_random_row
+	a_lt #7 winner_firework_random_top
+	sub #7
+	add #14
+winner_firework_random_top
+	sta winner_firework_row
+
+	mwa #vram+C_TOP_LINE w1
+	ldx winner_firework_row
+	beq winner_firework_random_column_offset
+winner_firework_random_row_offset
+	add16 #32 w1
+	dex
+	bne winner_firework_random_row_offset
+winner_firework_random_column_offset
+	add16 winner_firework_column w1
+	winner_firework
+	rts
+
+winner_firework_column	dta 0
+winner_firework_row	dta 0
+.endp
+
+.proc	winner_fireworks_check
+	getkeypressed
+	cmp #27
+	beq winner_fireworks_exit
+	lda trig0
+	beq winner_fireworks_wait_fire_release
+	rts
+winner_fireworks_wait_fire_release
+	lda trig0
+	beq winner_fireworks_wait_fire_release
+winner_fireworks_exit
+	lda trig0
+	beq winner_fireworks_exit
+	mva #1 winner_fireworks_exit_flag
+	rts
+.endp
+
+.proc	winner_firework
+	mwa w1 winner_firework_origin
+
+	wait_vcount_lt #$78
+	mwa winner_firework_origin w1
+	mwa #winner_firework_spark w2
+	winner_draw_firework_frame
+	mva #3 winner_firework_delay_count
+	winner_firework_delay
+	lda winner_fireworks_exit_flag
+	bne winner_firework_done
+
+	wait_vcount_lt #$78
+	mwa winner_firework_origin w1
+	mwa #winner_firework_plus w2
+	winner_draw_firework_frame
+	mva #3 winner_firework_delay_count
+	winner_firework_delay
+	lda winner_fireworks_exit_flag
+	bne winner_firework_done
+
+	wait_vcount_lt #$78
+	mwa winner_firework_origin w1
+	mwa #winner_firework_burst w2
+	winner_draw_firework_frame
+	mva #3 winner_firework_delay_count
+	winner_firework_delay
+	lda winner_fireworks_exit_flag
+	bne winner_firework_done
+
+	wait_vcount_lt #$78
+	mwa winner_firework_origin w1
+	mwa #winner_firework_clear w2
+	winner_draw_firework_frame
+	mva #2 winner_firework_delay_count
+	winner_firework_delay
+winner_firework_done
+	rts
+
+winner_firework_origin	dta 0,0
+.endp
+
+.proc	winner_firework_delay
+	lda 20
+	sta winner_firework_delay_last_frame
+	mva winner_firework_delay_count winner_firework_delay_remaining
+winner_firework_delay_loop
+	winner_fireworks_check
+	lda winner_fireworks_exit_flag
+	bne winner_firework_delay_done
+	lda 20
+	cmp winner_firework_delay_last_frame
+	beq winner_firework_delay_loop
+	sta winner_firework_delay_last_frame
+	dec winner_firework_delay_remaining
+	bne winner_firework_delay_loop
+	rts
+winner_firework_delay_done
+	rts
+.endp
+
+winner_firework_delay_count	dta 0
+winner_firework_delay_remaining	dta 0
+winner_firework_delay_last_frame	dta 0
+winner_fireworks_exit_flag	dta 0
+
+.proc	winner_draw_firework_frame
+	ldx #5
+firework_frame_row
+	ldy #0
+firework_frame_column
+	lda (w2),y
+	beq firework_frame_column_clear
+	sta (w1),y
+	jmp firework_frame_column_next
+firework_frame_column_clear
+	mva #C_CHARDETONATION (w1),y
+firework_frame_column_next
+	iny
+	cpy #5
+	bne firework_frame_column
+	add16 #5 w2
+	add16 #32 w1
+	dex
+	bne firework_frame_row
+	rts
+.endp
+
+winner_firework_spark
+	dta d"     "
+	dta d"     "
+	dta d"  [  "
+	dta d"     "
+	dta d"     "
+winner_firework_plus
+	dta d"  ]  "
+	dta d" ][] "
+	dta d"][][]"
+	dta d" ][] "
+	dta d"  ]  "
+winner_firework_burst
+	dta d"] ] ]"
+	dta d" ]]] "
+	dta d"]][]]"
+	dta d" ]]] "
+	dta d"] ] ]"
+winner_firework_clear
+	dta d"     "
+	dta d"     "
+	dta d"     "
+	dta d"     "
+	dta d"     "
 
 ;load stage based on stageno
 .proc	load_stage
@@ -3732,6 +3938,12 @@ stages
 .endp
 	
 .proc	game_over
+	;set tune
+	mva #debug_no_music player.msx_enabled
+	mva #20 player.next_song
+	pause 0
+	mva #0 player.song_finished
+
 	mva #C_CHARBRICK fill_playfield.character
 	fill_playfield
 	
