@@ -68,7 +68,8 @@ credits_ant
 	dta $44,a(vram)
 	dta $50,4
 	dta $70
-	dta $50,4	;stereo
+	dta $50,$44,a(vram+8*40+2)	;music by
+	dta $10,$44,a(vram+2*40)	;stereo
 	dta $70
 	dta $50,4	
 	dta $70,4
@@ -128,20 +129,23 @@ skip_score_update
 	mva #0 player.song_finished
 	eif
 	
-	;ift integrated==1
 	lda credits_splash_shown
 	bne splash_already_shown
 	mva #1 credits_splash_shown
 	credits_prepare
+	lda #0
+@	cmp vcount
+	bne @-
 	mva #$c0 nmien
 	credits_wait
 	jmp splash_done
 splash_already_shown
-	;eif
+	lda #0
+@	cmp vcount
+	bne @-
 	mva #$c0 nmien		;switch on NMI+DLI again
-	;ift integrated==1
+	
 splash_done
-	;eif
 	
 	ift CHANGES		;if label CHANGES defined
 
@@ -478,6 +482,7 @@ dl_set
 	;eif
 
 	;mva #@dmactl(standard|dma|lineX1|players|missiles) dmactl	;set new screen width
+	
 	mva #scr40 dmactl 
 	inc cloc		;little timer
 	
@@ -842,9 +847,9 @@ buttons_done
 	inx
 	bne @-
 
-	ldx #140
+	ldx #200
 @	mva credits_text,x vram,x
-	mva credits_text+140,x vram+140,x
+	mva credits_text+200,x vram+200,x
 	dex
 	bne @-
 
@@ -907,7 +912,8 @@ credits_text
 	ins "..\credits.dat",0,240
 	dta 0
 	icl "..\..\version.asm"
-	ins "..\credits.dat",240,40
+	ins "..\credits.dat",240,80
+	dta 0,0
 	;eif
 
 .proc	enter_training

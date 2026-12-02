@@ -412,7 +412,8 @@ loop	lda gover
 	game_over
 	lda gover
 	beq x1
-	mva #0 $d400
+	pause 0
+	mva #0 dmactl
 	pause 0
 	jmp title
 x1	lda leveldone
@@ -422,7 +423,8 @@ XXXX	next_stage
 	inc leveldone
 	lda gwin ;win
 	jeq x2
-	mva #0 $d400
+	pause 0
+	mva #0 dmactl
 	pause 0
 	jmp title
 	
