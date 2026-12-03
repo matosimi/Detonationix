@@ -4,7 +4,7 @@
 ;mads.exe Detonationix.asm -o:Detonationix.xex
 ;this project is written using PSPad with tabsize=10 
 ;-----------------------------------------------------------
-;TODO: controls - add debounce
+
 hposp0	equ $d000
 hposm0	equ $d004
 sizep0	equ $d008
@@ -4101,10 +4101,17 @@ game_over_continue
 	dex
 	bpl @-
 	pause 20
+	
+	mva #debug_no_music player.msx_enabled
+	mva #0 player.next_song	;restart ingame music
+	pause 0
+	mva #0 player.song_finished
+	
 	mva #0 load_stage.noanim ;do the animation
 	load_stage
 	init_tile_buffer
 	jsr next_tile.first
+	
 	form_megabomb
 	pause 10
 	next_tile
