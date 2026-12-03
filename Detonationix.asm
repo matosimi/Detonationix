@@ -4125,7 +4125,7 @@ text	dta d"      "
 	dta d" OVER "
 	dta d"      "
 continue_text	dta d"CONTINUE ?"
-m100		dta d"  -100    "
+m100		dta d"   -100   "
 seconds_left	dta 0
 frame_count	dta 0
 last_frame	dta 0
